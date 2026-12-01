@@ -1275,3 +1275,44 @@ fn first_subagent_prompt_after_copied_messages_is_written_by_a_model() {
         assert_eq!(messages[2].prompt_kind, Some(PromptKind::Model));
     });
 }
+
+#[test]
+fn a_reminder_beside_a_prompt_does_not_decide_who_wrote_it() {
+    let reminder = "<system-reminder>injected context</system-reminder>";
+    let text = |t: &str| json!({"type":"text","text":t});
+    for (uuid, content) in [
+        ("u1", json!([text(reminder), text("typed prompt")])),
+        ("u2", json!([text("typed prompt"), text(reminder)])),
+    ] {
+        let records = vec![json!({"type":"user","uuid":uuid,"sessionId":"s1",
+            "origin":{"kind":"human"},"message":{"role":"user","content":content}})];
+        let mut parser_state = ParserState::default();
+        let out = run(&main_file("s1"), &mut parser_state, &jsonl(&records), 0)
+            .unwrap()
+            .output;
+        let message = &out.messages[0].message;
+        assert_eq!(message.prompt_kind, Some(PromptKind::Prose), "{uuid}");
+        assert_eq!(message.text(), "typed prompt", "{uuid}");
+        assert!(
+            message.blocks.iter().any(|b| matches!(b,
+                Block::Other { type_name, data } if type_name == "injected_context"
+                    && data["text"] == reminder)),
+            "{uuid}: the reminder is kept whole"
+        );
+    }
+}
+
+#[test]
+fn a_record_of_only_reminders_stays_injected_context() {
+    let records = vec![json!({"type":"user","uuid":"u1","sessionId":"s1",
+        "message":{"role":"user","content":[
+            {"type":"text","text":"<system-reminder>one</system-reminder>"},
+            {"type":"text","text":"<system-reminder>two</system-reminder>"}]}})];
+    let mut parser_state = ParserState::default();
+    let out = run(&main_file("s1"), &mut parser_state, &jsonl(&records), 0)
+        .unwrap()
+        .output;
+    let message = &out.messages[0].message;
+    assert_eq!(message.prompt_kind, Some(PromptKind::InjectedContext));
+    assert!(message.blocks.iter().all(|b| matches!(b, Block::Text { .. })));
+}

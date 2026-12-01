@@ -4129,3 +4129,27 @@ fn microcompaction_line_counts_the_removed_tool_results_when_named() {
         "tool results removed from context"
     );
 }
+
+#[test]
+fn harness_messages_that_carry_calls_are_shown_with_the_calls() {
+    let mut record = message(vec![Block::ToolCall {
+        written_text: None,
+        call_id: Some("exec-1".into()),
+        tool: Some("exec_command".into()),
+        action: polylogue_model::ToolAction::Shell,
+        input: json!({"command":["cat","source.md"]}),
+        command: Some("cat source.md".into()),
+        path: None,
+        run_by_script: true,
+    }]);
+    if let Record::Message(row) = &mut record {
+        row.message.prompt_kind = Some(polylogue_model::PromptKind::Harness);
+        row.source_version = row.message.content_hash().unwrap();
+    }
+    let options = ReadOptions {
+        show: vec!["tools:full".into()],
+        ..Default::default()
+    };
+    let items = layout(record, &options, &LayoutFacts::default());
+    assert!(items.iter().any(|i| matches!(i.kind, ItemKind::Call { .. })));
+}

@@ -1273,3 +1273,73 @@ fn encrypted_reasoning_and_restated_history_are_named_in_their_records() {
     assert_eq!(fields[0].pointer, "/encrypted_content");
     assert_eq!(pointed(&bare, &fields[0]), json!("gBBB"));
 }
+
+fn kinds_of_user_messages(records: &[Json]) -> Vec<(String, Option<PromptKind>)> {
+    let mut parser_state = ParserState::default();
+    let step = run(&rollout(), &mut parser_state, &jsonl(records), 0).unwrap();
+    final_messages(&[step])
+        .iter()
+        .filter(|m| m.role == Role::User)
+        .map(|m| (m.text(), m.prompt_kind))
+        .collect()
+}
+
+#[test]
+fn subagent_prompts_are_not_attributed_to_the_user() {
+    let typed = kinds_of_user_messages(&[meta(json!({"thread_source": "user"})), user(2, "typed")]);
+    assert_eq!(typed, [("typed".to_owned(), Some(PromptKind::Prose))]);
+    let reviewer = kinds_of_user_messages(&[
+        meta(json!({"thread_source": "guardian_review",
+                    "source": {"subagent": {"other": "guardian"}}})),
+        user(2, "The following is the Codex agent history"),
+    ]);
+    assert_eq!(reviewer[0].1, Some(PromptKind::Harness));
+    let spawned = kinds_of_user_messages(&[
+        meta(json!({"thread_source": "subagent", "parent_thread_id": PARENT})),
+        user(2, "delegated task"),
+    ]);
+    assert_eq!(spawned[0].1, Some(PromptKind::Model));
+}
+
+#[test]
+fn history_copied_into_a_subagent_keeps_the_users_authorship() {
+    let records = [
+        meta(json!({"thread_source": "subagent", "parent_thread_id": PARENT,
+                    "forked_from_id": PARENT, "subagent_history_start_ordinal": 5})),
+        user(3, "parent prompt"),
+        user(5, "your task"),
+    ];
+    assert_eq!(
+        kinds_of_user_messages(&records),
+        [
+            ("parent prompt".to_owned(), Some(PromptKind::Prose)),
+            ("your task".to_owned(), Some(PromptKind::Model)),
+        ]
+    );
+}
+
+#[test]
+fn a_web_search_extension_item_is_a_call_with_its_results() {
+    let records = vec![
+        meta(json!({})),
+        env(
+            2,
+            "event_msg",
+            json!({"type": "item_completed", "thread_id": THREAD, "turn_id": "t1",
+            "item": {"type": "Extension", "kind": "web.search", "id": "ws_1", "query": "needle",
+                     "results": [{"type": "text_result", "url": "https://example.test/source"}]}}),
+        ),
+    ];
+    let mut parser_state = ParserState::default();
+    let step = run(&rollout(), &mut parser_state, &jsonl(&records), 0).unwrap();
+    let msgs = final_messages(&[step]);
+    let Block::ToolCall { tool, input, .. } = &msgs[0].blocks[0] else {
+        panic!("{:?}", msgs[0].blocks)
+    };
+    assert_eq!(tool.as_deref(), Some("web_search"));
+    assert_eq!(input["query"], "needle");
+    let Block::ToolResult { output, .. } = &msgs[0].blocks[1] else {
+        panic!()
+    };
+    assert!(output.as_deref().unwrap().contains("https://example.test/source"));
+}

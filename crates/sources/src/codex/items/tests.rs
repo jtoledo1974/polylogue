@@ -289,3 +289,9 @@ fn a_duration_too_long_for_milliseconds_is_unknown() {
         json!({"status": "completed", "duration": {"secs": u64::MAX / 1000 + 1, "nanos": 0}});
     assert_eq!(completed(&huge).unwrap().duration_ms, None);
 }
+
+#[test]
+fn desktop_app_context_blocks_are_harness_text() {
+    let content = json!([{"type": "input_text", "text": "<external_codex_apps_open_page>x"}]);
+    assert_eq!(prompt_kind(&content), PromptKind::Harness);
+}
