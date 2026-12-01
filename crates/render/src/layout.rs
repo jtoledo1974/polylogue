@@ -254,6 +254,14 @@ fn visit_message(
             reason: Some("author not established by source".into()),
         },
     };
+    // A harness message that carries tool activity (a command a script ran)
+    // is shown with the other calls wherever calls are shown.
+    let collapsible = by == WrittenBy::Harness
+        && !(options.tools() != Expansion::None
+            && message
+                .blocks
+                .iter()
+                .any(|block| matches!(block, Block::ToolCall { .. } | Block::ToolResult { .. })));
     let mark = row
         .block_ordinals
         .iter()
@@ -279,7 +287,7 @@ fn visit_message(
             facts.alternates.mark_for(&source, options).cloned()
         })
         .or_else(|| {
-            if by == WrittenBy::Harness && options.harness() != Expansion::Full {
+            if collapsible && options.harness() != Expansion::Full {
                 return None;
             }
             facts.alternates.mark_for(&source, options).cloned()
@@ -312,12 +320,12 @@ fn visit_message(
     }) {
         return Ok(false);
     }
-    if (by != WrittenBy::Harness || options.harness() == Expansion::Full)
+    if (!collapsible || options.harness() == Expansion::Full)
         && !root_text(&source, options, facts, visit)?
     {
         return Ok(false);
     }
-    if by == WrittenBy::Harness && options.harness() == Expansion::Collapsed {
+    if collapsible && options.harness() == Expansion::Collapsed {
         let text = message
             .blocks
             .iter()

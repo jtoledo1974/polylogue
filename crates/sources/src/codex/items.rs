@@ -584,6 +584,17 @@ pub fn recovered_call(item: &Json, blobs: &mut Vec<ExtractedBlob>) -> Option<Vec
                 serde_json::json!({ "query": item.get("query"), "action": item.get("action") });
             ("web_search", input, None, None, None)
         }
+        // Newer rollouts record a web search as an extension item, with the
+        // results it returned.
+        "Extension" if item.str("kind") == Some("web.search") => {
+            let input =
+                serde_json::json!({ "query": item.get("query"), "action": item.get("action") });
+            let output = item
+                .get("results")
+                .filter(|r| !r.is_null())
+                .map(Json::to_string);
+            ("web_search", input, None, None, output)
+        }
         "ImageView" => {
             let path = item
                 .str("path")
@@ -650,6 +661,8 @@ pub(crate) const HARNESS_PREFIXES: &[&str] = &[
     "<skill>",
     "<user_action>",
     "<permissions instructions>",
+    // The desktop app's context blocks (open page, selection, edits).
+    "<external_codex_apps_",
 ];
 
 #[cfg(test)]

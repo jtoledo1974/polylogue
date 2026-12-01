@@ -271,6 +271,9 @@ pub(crate) struct ParserState {
     relation_stated: bool,
     #[serde(default)]
     copied_history_complete: bool,
+    /// The thread is the harness's own reviewer (`guardian`).
+    #[serde(default)]
+    reviewer: bool,
     /// The last copied item, where the child branched.
     branch_point: Option<MessageId>,
     /// The subagent threads whose `started` activity has stated a spawn.
@@ -443,6 +446,11 @@ impl Rollout {
             .get_or_insert_with(|| Session::new(id.clone(), kind));
         if subagent {
             s.kind = SessionKind::Subagent;
+        }
+        if p.str("thread_source") == Some("guardian_review")
+            || p.pointer("/source/subagent/other").and_then(Json::as_str) == Some("guardian")
+        {
+            parser_state.reviewer = true;
         }
         if let Some(at) = p.get("timestamp").and_then(time::rfc3339) {
             s.offer_start(at.timestamp(), at.accuracy())
@@ -646,11 +654,30 @@ impl Rollout {
                 }
             }
         };
-        let Some((role, prompt_kind, mut blocks)) =
+        let Some((role, mut prompt_kind, mut blocks)) =
             self.item_blocks(parser_state, &session, ty, item, at, out)
         else {
             return RecordOutcome::skipped("item with no content");
         };
+        // A subagent's own user-role prompts were not typed by the user: the
+        // harness writes a reviewer's, the delegating agent a spawned task.
+        // History copied from the parent keeps the parent's authorship.
+        if !copied
+            && parser_state
+                .session
+                .as_ref()
+                .is_some_and(|s| s.kind == SessionKind::Subagent)
+            && matches!(
+                prompt_kind,
+                Some(PromptKind::Prose | PromptKind::Command)
+            )
+        {
+            prompt_kind = Some(if parser_state.reviewer {
+                PromptKind::Harness
+            } else {
+                PromptKind::Model
+            });
+        }
         let (id, id_kind) = match item.str("id").filter(|s| !s.is_empty()) {
             Some(native) => (message_id(native), IdKind::Native),
             None => (
@@ -999,7 +1026,11 @@ impl Rollout {
             "ContextCompaction" => {
                 RecordOutcome::skipped("mirrors the compacted record, which is stored")
             }
-            "CommandExecution" | "FileChange" | "McpToolCall" | "WebSearch" | "ImageView" => {
+            "Extension" if item.str("kind") != Some("web.search") => {
+                self.event(parser_state, p, "item_extension", at, out)
+            }
+            "CommandExecution" | "FileChange" | "McpToolCall" | "WebSearch" | "ImageView"
+            | "Extension" => {
                 let Some(session) = self.own(parser_state) else {
                     return RecordOutcome::unreadable(
                         "no thread ID in the file name or its header",

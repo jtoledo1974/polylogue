@@ -752,6 +752,21 @@ impl ClaudeCode {
         } else {
             None
         };
+        // Authorship is stated once per message. In a prompt someone wrote,
+        // keep the harness's reminder blocks whole but out of the prose, so
+        // they are neither searched nor shown as that author's words.
+        if prompt_kind.is_some_and(|kind| !kind.is_harness()) {
+            for block in &mut blocks {
+                if let Block::Text { text } = block
+                    && blocks::is_reminder(text)
+                {
+                    *block = Block::Other {
+                        type_name: "injected_context".into(),
+                        data: serde_json::json!({ "text": std::mem::take(text) }),
+                    };
+                }
+            }
+        }
         let usage = msg.get("usage").map(usage).unwrap_or_default();
         let stop_reason = msg
             .str("stop_reason")

@@ -371,6 +371,14 @@ pub fn exit_code(text: &str) -> Option<i64> {
     })
 }
 
+/// A text block that is nothing but one `<system-reminder>` wrapper: context
+/// the harness added, which says nothing about who wrote the rest of its
+/// record.
+pub fn is_reminder(text: &str) -> bool {
+    let t = text.trim();
+    t.starts_with("<system-reminder>") && t.ends_with("</system-reminder>")
+}
+
 pub fn prompt_kind(record: &Json, content: &Json) -> PromptKind {
     let text = match content {
         Json::String(s) => s.as_str(),
@@ -378,7 +386,13 @@ pub fn prompt_kind(record: &Json, content: &Json) -> PromptKind {
             if !items.is_empty() && items.iter().all(|i| ty(i) == "tool_result") {
                 return PromptKind::Harness;
             }
-            items.iter().find_map(|i| i.str("text")).unwrap_or("")
+            // The first block someone wrote decides; a record that holds only
+            // reminders is still injected context.
+            let texts = || items.iter().filter_map(|i| i.str("text"));
+            texts()
+                .find(|t| !is_reminder(t))
+                .or_else(|| texts().next())
+                .unwrap_or("")
         }
         _ => "",
     };
