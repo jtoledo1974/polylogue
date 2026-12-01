@@ -1304,8 +1304,10 @@ fn subagent_prompts_are_not_attributed_to_the_user() {
 #[test]
 fn history_copied_into_a_subagent_keeps_the_users_authorship() {
     let records = [
-        meta(json!({"thread_source": "subagent", "parent_thread_id": PARENT,
-                    "forked_from_id": PARENT, "subagent_history_start_ordinal": 5})),
+        meta(
+            json!({"thread_source": "subagent", "parent_thread_id": PARENT,
+                    "forked_from_id": PARENT, "subagent_history_start_ordinal": 5}),
+        ),
         user(3, "parent prompt"),
         user(5, "your task"),
     ];
@@ -1341,5 +1343,10 @@ fn a_web_search_extension_item_is_a_call_with_its_results() {
     let Block::ToolResult { output, .. } = &msgs[0].blocks[1] else {
         panic!()
     };
-    assert!(output.as_deref().unwrap().contains("https://example.test/source"));
+    assert!(
+        output
+            .as_deref()
+            .unwrap()
+            .contains("https://example.test/source")
+    );
 }

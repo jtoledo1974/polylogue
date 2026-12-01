@@ -667,10 +667,7 @@ impl Rollout {
                 .session
                 .as_ref()
                 .is_some_and(|s| s.kind == SessionKind::Subagent)
-            && matches!(
-                prompt_kind,
-                Some(PromptKind::Prose | PromptKind::Command)
-            )
+            && matches!(prompt_kind, Some(PromptKind::Prose | PromptKind::Command))
         {
             prompt_kind = Some(if parser_state.reviewer {
                 PromptKind::Harness

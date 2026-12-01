@@ -4151,5 +4151,9 @@ fn harness_messages_that_carry_calls_are_shown_with_the_calls() {
         ..Default::default()
     };
     let items = layout(record, &options, &LayoutFacts::default());
-    assert!(items.iter().any(|i| matches!(i.kind, ItemKind::Call { .. })));
+    assert!(
+        items
+            .iter()
+            .any(|i| matches!(i.kind, ItemKind::Call { .. }))
+    );
 }

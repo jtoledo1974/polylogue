@@ -555,8 +555,7 @@ fn quick_check(
     };
     // One snapshot for the refresh and the check.
     conn.execute_batch("SAVEPOINT verify_pages")?;
-    let checked = refresh_full_text(conn, attached)
-        .and_then(|()| conn.all(statement, []));
+    let checked = refresh_full_text(conn, attached).and_then(|()| conn.all(statement, []));
     conn.execute_batch("RELEASE verify_pages")?;
     let result: Vec<String> = match checked {
         Ok(rows) => rows.into_iter().map(|row| row.quick_check).collect(),

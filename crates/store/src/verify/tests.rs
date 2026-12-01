@@ -543,7 +543,11 @@ impl FullText {
             &mut found,
         )
         .unwrap();
-        found.databases.iter().filter(|c| c.result != ["ok"]).count()
+        found
+            .databases
+            .iter()
+            .filter(|c| c.result != ["ok"])
+            .count()
     }
 }
 
@@ -561,7 +565,10 @@ fn merges_by_another_connection_are_not_reported_as_corruption() {
     // The index is sound by FTS5's own check.
     index
         .writer
-        .execute("INSERT INTO text_fts(text_fts) VALUES ('integrity-check')", [])
+        .execute(
+            "INSERT INTO text_fts(text_fts) VALUES ('integrity-check')",
+            [],
+        )
         .unwrap();
 }
 

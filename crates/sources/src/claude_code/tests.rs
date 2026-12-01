@@ -1314,5 +1314,10 @@ fn a_record_of_only_reminders_stays_injected_context() {
         .output;
     let message = &out.messages[0].message;
     assert_eq!(message.prompt_kind, Some(PromptKind::InjectedContext));
-    assert!(message.blocks.iter().all(|b| matches!(b, Block::Text { .. })));
+    assert!(
+        message
+            .blocks
+            .iter()
+            .all(|b| matches!(b, Block::Text { .. }))
+    );
 }
