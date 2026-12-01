@@ -88,7 +88,7 @@ impl Relation {
                     return Ok((
                         format!(
                             "(SELECT {value} FROM {} WHERE {key} = {alias}.{})",
-                            base_from(source.unit, &context.a),
+                            key_lookup_from(source.unit, &context.a),
                             column_sql(&source.key)
                         ),
                         kind,
@@ -367,6 +367,16 @@ impl<'a> Compiler<'a> {
         step
     }
 
+    /// Evaluates `step` once into a table instead of inlining it where read.
+    fn materialize(&mut self, step: &str) {
+        let inlined = format!("{step} AS NOT MATERIALIZED (");
+        for cte in &mut self.ctes {
+            if let Some(rest) = cte.strip_prefix(&inlined) {
+                *cte = format!("{step} AS MATERIALIZED ({rest}");
+            }
+        }
+    }
+
     fn relation_filter(&mut self, relation: &mut Relation, predicate: &str) {
         let input = self.input(relation);
         let sql = format!(
@@ -569,7 +579,7 @@ impl<'a> Compiler<'a> {
                 let key = context.a.expand(units::spec(context.unit).key);
                 return Ok(format!(
                     "(SELECT ({predicate}) FROM {} WHERE {key} = r.{})",
-                    base_from(context.unit, &context.a),
+                    key_lookup_from(context.unit, &context.a),
                     column_sql(&source.key)
                 ));
             }
@@ -912,10 +922,15 @@ impl Compiler<'_> {
             None
         };
         let input_from = if let Some(context) = &unit_rows {
+            // Inlined, a step that forces its own join order is read again for
+            // each row of the unit: hold its rows instead.
+            if base_from(context.unit, &context.a).contains(" CROSS JOIN ") {
+                self.materialize(&step);
+            }
             let key = context.a.expand(units::spec(context.unit).key);
             format!(
                 "{} JOIN {step} r ON {key}=r.{}",
-                base_from(context.unit, &context.a),
+                key_lookup_from(context.unit, &context.a),
                 column_sql(&input.sources[0].key)
             )
         } else {

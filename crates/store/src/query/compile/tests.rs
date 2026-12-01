@@ -804,6 +804,8 @@ mod references;
 
 mod relations;
 
+mod lookups;
+
 mod slots;
 
 mod combine;

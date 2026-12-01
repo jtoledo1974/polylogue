@@ -614,6 +614,14 @@ fn base_from(unit: Unit, a: &Aliases) -> String {
     units::spec(unit).from(a)
 }
 
+/// `base_from` for a join back to rows by the unit's key. `blocks` forces
+/// messages to drive so that a page reads blocks in time order; a lookup by
+/// key must be free to start at the block, or SQLite reads every message again
+/// for each row it looks up.
+fn key_lookup_from(unit: Unit, a: &Aliases) -> String {
+    base_from(unit, a).replace(" CROSS JOIN ", " JOIN ")
+}
+
 /// The expression naming a row's session key.
 fn child_session_column(unit: Unit, a: &Aliases) -> String {
     a.expand(units::spec(unit).session_pk)
