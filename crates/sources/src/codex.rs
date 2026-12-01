@@ -17,7 +17,7 @@
 
 use polylogue_model::JsonExt;
 /// Version of the rows this module produces.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 parser_modules! {
     mod fields;
@@ -713,6 +713,11 @@ impl Rollout {
                 },
             );
         }
+        // Authorship is stated once per message: in a prompt someone typed,
+        // keep what the application wrote around it whole but out of the prose.
+        if prompt_kind == Some(PromptKind::Prose) && ty == "message" {
+            items::separate_app_text(&mut blocks);
+        }
         let mut attrs = serde_json::Map::new();
         if ty == "message" {
             let code_languages: Vec<_> = item
@@ -1012,11 +1017,24 @@ impl Rollout {
         record: Record<'_>,
         p: &Json,
         at: Option<crate::time::SourceTime>,
+        ordinal: Option<u64>,
         out: &mut Output,
     ) -> RecordOutcome {
         let item = p.get("item").unwrap_or(&Json::Null);
         let ty = item.str("type").filter(|s| !s.is_empty()).unwrap_or("?");
         match ty {
+            // A message sent while its questions stay open is written only as
+            // this completed item: no response item carries its text.
+            "AgentMessage" if item.str("delivery") == Some("async") => {
+                let message = serde_json::json!({
+                    "type": "message",
+                    "role": "assistant",
+                    "id": item.get("id"),
+                    "phase": item.get("phase"),
+                    "content": item.get("content"),
+                });
+                self.response_item(parser_state, record, &message, at, ordinal, out)
+            }
             "AgentMessage" | "UserMessage" | "Reasoning" => {
                 RecordOutcome::skipped("mirrors the response item, which is stored")
             }
@@ -1122,6 +1140,7 @@ impl Rollout {
         record: Record<'_>,
         p: &Json,
         at: Option<crate::time::SourceTime>,
+        ordinal: Option<u64>,
         out: &mut Output,
         records: &mut Records,
     ) -> RecordOutcome {
@@ -1188,7 +1207,7 @@ impl Rollout {
             }
             "item_completed" => {
                 records.fields("event_msg/item_completed", p, &fields::ITEM_COMPLETED);
-                self.item_completed(parser_state, record, p, at, out)
+                self.item_completed(parser_state, record, p, at, ordinal, out)
             }
             "agent_message"
             | "agent_reasoning"
@@ -1462,7 +1481,9 @@ impl Parser for Rollout {
             "response_item" => {
                 self.response_item(parser_state, record, p, rec.at, rec.ordinal, out)
             }
-            "event_msg" => self.event_msg(parser_state, record, p, rec.at, out, records),
+            "event_msg" => {
+                self.event_msg(parser_state, record, p, rec.at, rec.ordinal, out, records)
+            }
             "retained_context" | "realtime_item" => {
                 let kind = v
                     .get("payload")

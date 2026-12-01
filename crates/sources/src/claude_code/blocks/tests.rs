@@ -337,3 +337,10 @@ fn content_of_every_declared_shape_is_kept() {
     assert!(blocks(&record, &Json::Null, &mut blobs).is_empty());
     assert!(blobs.is_empty());
 }
+
+#[test]
+fn the_notice_a_forked_subagent_starts_from_is_written_by_the_harness() {
+    let record = json!({"type":"user","uuid":"u1","isSidechain":true});
+    let notice = "You've inherited the conversation context above from a parent agent working in /work.";
+    assert_eq!(prompt_kind(&record, &json!(notice)), PromptKind::Harness);
+}

@@ -283,3 +283,101 @@ fn codex_item_without_id_shown_once_after_offset_shift() {
     assert_eq!(after[1..], before[..]);
     assert!(before[0].starts_with(&format!("codex:{SID}~user-")));
 }
+
+fn completed(item: Value) -> Value {
+    record(
+        "event_msg",
+        json!({"type": "item_completed", "thread_id": SID, "turn_id": "t1", "item": item}),
+    )
+}
+
+#[test]
+fn an_asynchronous_assistant_message_has_only_its_completed_item() {
+    let p = run(&[
+        meta(json!({})),
+        record(
+            "response_item",
+            json!({"type": "message", "role": "assistant", "id": "msg_mirrored",
+            "content": [{"type": "output_text", "text": "mirrored answer"}]}),
+        ),
+        completed(
+            json!({"type": "AgentMessage", "id": "msg_mirrored", "phase": "commentary",
+            "content": [{"type": "Text", "text": "mirrored answer"}]}),
+        ),
+        completed(
+            json!({"type": "AgentMessage", "id": "msg_async", "delivery": "async",
+            "phase": "final_answer", "questions": [{"title": "Which one?", "options": []}],
+            "content": [{"type": "Text", "text": "answer sent with a question"}]}),
+        ),
+    ]);
+    let found: Vec<_> = messages(&p)
+        .iter()
+        .map(|m| {
+            (
+                m["role"].clone(),
+                m["id"].clone(),
+                m["blocks"][0]["text"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert_eq!(found[1].0, json!("assistant"));
+    assert!(
+        found[1].1.as_str().unwrap().ends_with("msg_async"),
+        "{found:?}"
+    );
+    assert_eq!(found[1].2, json!("answer sent with a question"));
+    assert_eq!(
+        messages(&p)[1]["production"]["phase"],
+        json!("final_answer")
+    );
+}
+
+#[test]
+fn what_the_application_writes_around_a_request_is_not_the_operators_prose() {
+    let browser = "<in-app-browser-context source=\"app\">\n# In app browser:\nan open page\n</in-app-browser-context>\n\n## My request:\nfix the table";
+    let files = "# Files mentioned by the user:\n\n## a.txt: /work/a.txt\n\n## My request for Codex:\nread it";
+    let reply = "<send_user_message_question_reply>\n[{\"questionItemId\":\"q1\",\"question\":\"Which table?\",\"answer\":\"the second\"}]\n</send_user_message_question_reply>";
+    let typed = "# Files mentioned by the user: is a heading I typed";
+    let p = run(&[
+        meta(json!({})),
+        user(browser),
+        user(files),
+        user(reply),
+        user(typed),
+        user("<heartbeat>\n<automation_id>a</automation_id>\n</heartbeat>"),
+    ]);
+    let found = messages(&p);
+    let prose = |m: &Value| -> Vec<String> {
+        m["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|b| b["type"] == "text")
+            .map(|b| b["text"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(prose(&found[0]), ["fix the table"]);
+    assert_eq!(prose(&found[1]), ["read it"]);
+    assert_eq!(prose(&found[2]), ["the second"]);
+    assert_eq!(prose(&found[3]), [typed]);
+    // The application's part is kept as written.
+    let kept = |m: &Value| m["blocks"][0].to_string();
+    assert!(
+        kept(&found[0]).contains("an open page"),
+        "{}",
+        kept(&found[0])
+    );
+    assert!(
+        kept(&found[1]).contains("/work/a.txt"),
+        "{}",
+        kept(&found[1])
+    );
+    assert!(
+        kept(&found[2]).contains("Which table?"),
+        "{}",
+        kept(&found[2])
+    );
+    assert_eq!(found[0]["prompt_kind"], json!("prose"));
+    assert_eq!(found[4]["prompt_kind"], json!("harness"));
+}

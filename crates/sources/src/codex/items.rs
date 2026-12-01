@@ -9,7 +9,7 @@
 //! a success.
 
 /// Version of the rows this module produces.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 parser_modules! {}
 
@@ -111,6 +111,79 @@ pub fn prompt_kind(content: &Json) -> PromptKind {
     } else {
         PromptKind::Prose
     }
+}
+
+/// The first line of the context the desktop app puts before a typed request.
+const APP_PREAMBLES: &[&str] = &[
+    "<in-app-browser-context",
+    "# In app browser:",
+    "# Files mentioned by the user:",
+    "# Files pasted by the user:",
+    "# Chrome tabs:",
+];
+
+/// The heading the desktop app writes between that context and the request.
+const REQUEST_HEADINGS: &[&str] = &["## My request:", "## My request for Codex:"];
+
+/// Splits each text block that mixes application text with a person's words:
+/// the application's part moves, unchanged, to a block that is not prose.
+pub fn separate_app_text(blocks: &mut Vec<Block>) {
+    let mut at = 0;
+    while at < blocks.len() {
+        let split = match &blocks[at] {
+            Block::Text { text } => split_request(text).or_else(|| split_reply(text)),
+            _ => None,
+        };
+        let Some((type_name, app, typed)) = split else {
+            at += 1;
+            continue;
+        };
+        blocks[at] = Block::Other {
+            type_name: type_name.into(),
+            data: serde_json::json!({ "text": app }),
+        };
+        if !typed.is_empty() {
+            at += 1;
+            blocks.insert(at, Block::Text { text: typed });
+        }
+        at += 1;
+    }
+}
+
+/// `(kind, application text, typed text)` of a framed request. The two parts
+/// concatenate to the block as written.
+fn split_request(text: &str) -> Option<(&'static str, String, String)> {
+    let start = text.trim_start();
+    if !APP_PREAMBLES.iter().any(|p| start.starts_with(p)) {
+        return None;
+    }
+    let mut end = 0;
+    for line in text.split_inclusive('\n') {
+        end += line.len();
+        if REQUEST_HEADINGS.contains(&line.trim_end()) {
+            let (app, typed) = text.split_at(end);
+            return Some(("injected_context", app.to_owned(), typed.to_owned()));
+        }
+    }
+    None
+}
+
+/// The answers to questions a model left open. The block as written repeats
+/// each question, which the model wrote, so only the answers stay prose.
+fn split_reply(text: &str) -> Option<(&'static str, String, String)> {
+    let body = text
+        .trim()
+        .strip_prefix("<send_user_message_question_reply>")?
+        .strip_suffix("</send_user_message_question_reply>")?;
+    let replies: Vec<Json> = serde_json::from_str(body.trim()).ok()?;
+    let answers = replies
+        .iter()
+        .map(|reply| reply.str("answer"))
+        .collect::<Option<Vec<_>>>()?;
+    if answers.is_empty() {
+        return None;
+    }
+    Some(("question_reply", text.to_owned(), answers.join("\n")))
 }
 
 /// The reasoning summary or raw reasoning text; `None` when only the
@@ -661,6 +734,8 @@ pub(crate) const HARNESS_PREFIXES: &[&str] = &[
     "<skill>",
     "<user_action>",
     "<permissions instructions>",
+    // An automation's periodic wake-up.
+    "<heartbeat>",
     // The desktop app's context blocks (open page, selection, edits).
     "<external_codex_apps_",
 ];
