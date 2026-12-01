@@ -554,9 +554,20 @@ fn quick_check(
         &built
     };
     // One snapshot for the refresh and the check.
+    let alone = conn.is_autocommit();
     conn.execute_batch("SAVEPOINT verify_pages")?;
     let checked = refresh_full_text(conn, attached).and_then(|()| conn.all(statement, []));
-    conn.execute_batch("RELEASE verify_pages")?;
+    let released = conn.execute_batch("RELEASE verify_pages");
+    if checked.is_ok() {
+        released?;
+    } else if released.is_err() {
+        // On unreadable pages `RELEASE` repeats the error the check returned,
+        // which is the one to report. Leave no savepoint on a pooled reader.
+        let _ = conn.execute_batch("ROLLBACK TO verify_pages; RELEASE verify_pages");
+        if alone && !conn.is_autocommit() {
+            conn.execute_batch("ROLLBACK")?;
+        }
+    }
     let result: Vec<String> = match checked {
         Ok(rows) => rows.into_iter().map(|row| row.quick_check).collect(),
         Err(StoreError::Sqlite(error))
