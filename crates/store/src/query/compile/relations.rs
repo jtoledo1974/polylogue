@@ -1365,8 +1365,8 @@ impl Compiler<'_> {
         let input = self.input(relation);
         let keys = format!(
             "SELECT DISTINCT {target_key} AS _pk FROM {}, {} WHERE {link} AND {source_key} IN (SELECT {} FROM {input})",
-            base_from(source.unit, &source_context.a),
-            base_from(target, &target_context.a),
+            key_lookup_from(source.unit, &source_context.a),
+            key_lookup_from(target, &target_context.a),
             column_sql(&source.key),
         );
         let TransformBinding::Query(related) = binding else {

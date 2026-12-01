@@ -67,8 +67,19 @@ fn joins_back_to_blocks_by_key_do_not_force_the_message_order() {
             "{text}: {program}"
         );
         // The step holding the selected rows is evaluated once.
-        assert!(program.contains("_step1 AS MATERIALIZED ("), "{text}: {program}");
+        assert!(
+            program.contains("_step1 AS MATERIALIZED ("),
+            "{text}: {program}"
+        );
     }
-    let (rows, _) = read(&fixture, r#"blocks where "alpha" | first 10 | where kind:text"#);
+    // Reaching blocks from selected sessions must be free to start at the session.
+    let (rows, program) = read(&fixture, r#"sessions | blocks where "alpha" | count"#);
+    assert_eq!(rows[0]["count"], 4, "{rows:?}");
+    assert!(program.contains("JOIN block b2"), "{program}");
+    assert!(!program.contains("CROSS JOIN block b2"), "{program}");
+    let (rows, _) = read(
+        &fixture,
+        r#"blocks where "alpha" | first 10 | where kind:text"#,
+    );
     assert_eq!(rows.len(), 4);
 }
